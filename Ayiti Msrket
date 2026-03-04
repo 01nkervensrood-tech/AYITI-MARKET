@@ -1,0 +1,200 @@
+{
+  "name": "marketpro-ayiti",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@google/genai": "^1.37.0",
+    "@supabase/supabase-js": "^2.48.1",
+    "lucide-react": "^0.453.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.14",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11"
+  }
+}
+
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "useDefineForClassFields": true,
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": false,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "ESNext",
+    "moduleResolution": "Node",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": ["./**/*.ts", "./**/*.tsx"]
+}
+
+node_modules
+dist
+.env
+.env.local
+.DS_Store
+
+export type UserRole = 'client' | 'vendeur' | 'entreprise' | 'admin';
+
+export interface UserProfile {
+  id: string;
+  nom: string;
+  email: string;
+  role: UserRole;
+  statut: 'aktif' | 'en_attente' | 'suspendu' | 'mande_sipresyon';
+  dateInscription: string;
+  planExpiresAt?: string;
+  planStatus?: 'active' | 'expired' | 'pending_approval';
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  price: number;
+  desc: string;
+  image: string;
+  ownerId: string;
+  ownerName: string;
+  category: string;
+  paymentPhone: string;
+  paymentType: 'MonCash' | 'NatCash';
+}
+
+export interface Order {
+  id: string;
+  clientId: string;
+  clientName: string;
+  vendeurId: string;
+  productId: string;
+  productName: string;
+  productImage: string;
+  montant: number;
+  status: 'pending' | 'confirmed' | 'delivered' | 'cancelled';
+  type?: 'product_purchase' | 'plan_renewal';
+  paymentProofUrl?: string;
+  date: string;
+}
+
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = 'https://fjdvjetubcvcrhlcqvju.supabase.co';
+const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'; // Kòd sekrè anonim ou
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+import { GoogleGenAI, Type } from "@google/genai";
+
+const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+export const getAdminBriefing = async (stats: any) => {
+  const prompt = `Ou se yon konseye estratejik pou MarketPro Ayiti. Analize: ${JSON.stringify(stats)}. Ekri yon mesaj kout nan Kreyòl.`;
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: [{ parts: [{ text: prompt }] }]
+    });
+    return response.text;
+  } catch (error) {
+    return "Analiz pa disponib kounye a.";
+  }
+};
+
+export const getHaitiBoardData = async () => {
+  const prompt = `Bay 5 evènman kiltirèl pozitif sou Ayiti jodi a nan JSON: Array<{name, location, description, imagePrompt}>.`;
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: [{ parts: [{ text: prompt }] }],
+      config: { responseMimeType: "application/json" }
+    });
+    return JSON.parse(response.text || "[]");
+  } catch (error) { return []; }
+};
+
+import React, { useState, useEffect } from 'react';
+import { UserProfile } from './types';
+import Auth from './components/Auth';
+import AdminPortal from './components/AdminPortal';
+import UserPortal from './components/UserPortal';
+import Layout from './components/Layout';
+import { supabase } from './services/supabase';
+
+export const ADMIN_EMAIL = "admin@marketpro.ht";
+export const SECRET_CODE = "Oraetlabora#1Oraetlabora2000";
+
+const App: React.FC = () => {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  const [activeTab, setActiveTab] = useState('dashboard');
+
+  useEffect(() => {
+    const checkSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
+        if (profile) {
+          setUser(profile as UserProfile);
+          if (profile.role === 'admin') setIsAdminMode(true);
+        }
+      }
+      setLoading(false);
+    };
+    checkSession();
+  }, []);
+
+  if (loading) return <div className="h-screen flex items-center justify-center">Chaje...</div>;
+  if (!user) return <Auth onLogin={setUser} onAdminAuth={() => setIsAdminMode(true)} />;
+
+  return (
+    <Layout user={user} onLogout={() => setUser(null)} isAdminMode={isAdminMode} activeTab={activeTab} setActiveTab={setActiveTab}>
+      {isAdminMode ? <AdminPortal activeTab={activeTab as any} /> : <UserPortal user={user} activeTab={activeTab as any} />}
+    </Layout>
+  );
+};
+
+export default App;
+
+CREATE TYPE public.user_role AS ENUM ('client', 'vendeur', 'entreprise', 'admin');
+CREATE TYPE public.user_status AS ENUM ('aktif', 'en_attente', 'suspendu');
+
+CREATE TABLE public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  nom TEXT NOT NULL,
+  email TEXT UNIQUE,
+  role user_role NOT NULL DEFAULT 'client',
+  statut user_status NOT NULL DEFAULT 'en_attente',
+  dateInscription TIMESTAMPTZ DEFAULT NOW(),
+  planExpiresAt TIMESTAMPT
+);
+
+CREATE TABLE public.site_settings (
+  id TEXT PRIMARY KEY DEFAULT 'config',
+  moncash_number TEXT,
+  natcash_number TEXT,
+  maintenance_mode BOOLEAN DEFAULT FALSE
+);
+
+-- Aktive RLS pou sekirite
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
